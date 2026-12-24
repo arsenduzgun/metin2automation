@@ -2,9 +2,9 @@
 cd /d "%~dp0"
 py -m pip install -r requirements.txt pyinstaller
 if errorlevel 1 goto fail
-py -m PyInstaller --onefile --windowed --name Metin2AutoLoot main.py
+py -m PyInstaller --onefile --windowed --name metin2automation main.py
 if errorlevel 1 goto fail
-echo Build completed. Open dist\Metin2AutoLoot.exe
+echo Build completed. Open dist\metin2automation.exe
 pause
 exit /b 0
 :fail
