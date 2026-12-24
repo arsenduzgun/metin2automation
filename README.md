@@ -72,7 +72,3 @@ py -m unittest -v test_engine
 ```
 
 The tests use simulated keyboard input. Test the application in Notepad before using it in a game, and use automation only where permitted.
-
-## Credits
-
-Original v2 application credited to Halil Ural.
