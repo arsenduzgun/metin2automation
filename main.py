@@ -242,7 +242,7 @@ class App:
         return "break" if self.macro.running else None
 
     def configure_window_size(self):
-        """Fit natural column widths and cap height at the full key list."""
+        """Lock the natural compact width and cap height at the full key list."""
         self.root.update_idletasks()
         available_height = max(1, self.root.winfo_screenheight() - 100)
 
@@ -265,13 +265,14 @@ class App:
                                 + 2 * TABLE_PAD_Y)
         min_height = chrome_height + max(20, min(short_list_height,
                                                  available_height - chrome_height))
-        # Keep horizontal resizing available, but stop vertical enlargement
-        # when all rows fit. Respect the window manager's screen-size limit.
-        native_max_width, native_max_height = self.root.maxsize()
+        # Lock the compact width, and stop vertical enlargement when all
+        # rows fit. Respect the window manager's screen-size limit.
+        _, native_max_height = self.root.maxsize()
         max_height = max(min_height, min(chrome_height + list_height, native_max_height))
         initial_height = max(min_height, min(max_height, available_height))
         self.root.minsize(min_width, min_height)
-        self.root.maxsize(max(min_width, native_max_width), max_height)
+        self.root.maxsize(min_width, max_height)
+        self.root.resizable(False, True)
         self.root.geometry(f"{min_width}x{initial_height}")
 
     @property

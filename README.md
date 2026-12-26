@@ -1,106 +1,189 @@
 # metin2automation
 
-A configurable Windows desktop application for automating keyboard input.
+A compact Windows desktop utility for scheduling repeated keyboard input. It was
+created for repetitive actions such as skill activation, item use and looting in
+Metin2, where automation is permitted.
 
-## Current version
+> Use automation only where the applicable game or service rules allow it.
+> Randomized timing does not guarantee that automated input will go undetected.
 
-- Fixed key list: **Z, 1, 2, 3, 4, F1, F2, F3, F4**. Keys cannot be added, removed, or reassigned.
-- All rows start **Off**. Set the desired rate and time unit, then switch on the desired keys.
-- Start/Stop is centered below the list. Press **F6** or click the button to start or stop.
-- The compact window fits the natural column widths and can be resized vertically.
-  A scrollbar appears automatically when the key list does not fit; the title and Start/Stop button remain visible.
-  Maximum height is limited to the height needed to display all nine rows, or the available display limit.
-- Only whole-number rates are accepted: 1–8 per second, 1–60 per minute, and 1–60 per hour.
-  A blank entry is allowed only while editing; leaving it restores a valid rate. Switching to a
-  smaller range clamps the number to its maximum.
-- Keys have independent schedules and may be held concurrently.
+## Features
 
-### Timing
+- Nine permanent keys: **Z, 1, 2, 3, 4, F1, F2, F3, F4**.
+- All keys are **Off** when the application starts.
+- Independently configurable press counts and time units for each key.
+- Whole-number rate limits:
 
-Each cycle draws two independent inclusive integer offsets, each from −10 to +10 ms:
+  | Time unit | Allowed press count |
+  | --- | --- |
+  | Second | 1–8 |
+  | Minute | 1–60 |
+  | Hour | 1–60 |
 
-1. Calculate the base interval = time unit in milliseconds / press count.
-2. Draw the frequency offset and set the post-release wait = base interval + frequency offset − 60 ms.
-3. Draw the hold offset and hold the key for 60 ms + hold offset.
-4. Release the key, wait for the calculated post-release delay, and repeat with new random offsets.
-
-Example: 5 presses per second gives a base interval of 200 ms. With offsets −3 and +4,
-the hold is 64 ms and the wait is 137 ms, for a 201 ms cycle. The programmed total is
-always within ±20 ms of the base interval and the hold is 50–70 ms. Windows scheduling
-and input overhead may add a small amount of time. Missed presses are not caught up in bursts.
-
-The included `Report.pdf` is the original historical project report and describes the previous version.
-This README supersedes its interface and timing details.
+- A calculated base interval for each key, displayed in the interface.
+- Independently randomized press intervals and key hold durations on every cycle.
+- Centered **Start / Stop** button and global **F6** shortcut.
+- Compact, always-on-top window with a fixed width; only vertical resizing is allowed.
+  The key list scrolls when the window is shortened.
+  The maximum window height is limited to the height needed for all nine rows
+  (or the window manager's display limit).
+- Configuration is locked while running; stopping interrupts long waits and
+  releases held keys.
 
 ## Requirements
 
-- **Windows**
-- **Python 3.11+** with Tkinter and pip (to run or build from source)
-- **Git** (optional, to clone the repository)
+- **Windows** (the application uses Windows keyboard input).
+- **Python 3.11 or newer**, with pip and Tkinter, to run or build from source.
+  Install Python from [python.org](https://www.python.org/downloads/) if necessary.
+- **Git**, if cloning the repository.
+- Internet access to install Python dependencies.
 
-## Clone the Project
+Check the required tools in PowerShell or Command Prompt:
+
+```powershell
+py --version
+py -m pip --version
+git --version
+```
+
+Git is optional if you download the source ZIP instead.
+
+## 1. Get the project
+
+Open PowerShell or Command Prompt and run:
 
 ```powershell
 git clone https://github.com/arsenduzgun/metin2automation.git
 cd metin2automation
 ```
 
-Alternatively, download and extract the updated source ZIP. Open the project folder containing `main.py` in a terminal.
+Alternatively, extract the source ZIP and open a terminal in the extracted
+project directory (the folder containing `main.py`, `run.bat` and `build.bat`).
 
-## Run the Application
+## 2. Run from source
 
-### Install Dependencies
+**Option A — Launcher (easiest)**
+
+Double-click `run.bat` in File Explorer. It installs the dependencies and
+launches the application.
+
+**Option B — Terminal**
+
+From the project directory:
 
 ```powershell
 py -m pip install -r requirements.txt
-```
-
-### Start
-
-```powershell
 py main.py
 ```
 
-Alternatively, double-click `run.bat` to install the dependency and launch the application.
+These commands install the required `pynput` package and start the Tkinter
+application. Python must be available through the Windows `py` launcher.
 
-If administrator privileges are required, open Visual Studio Code as administrator and run the same commands.
+## 3. Use the application
 
-### Stop
+1. Choose a press count and time unit for each desired key.
+2. Set that key to **On**. Leave unused keys **Off**.
+3. Focus the application that should receive the input.
+4. Press **F6** to start immediately. You can also use the centered Start button.
+5. Press **F6** again or click Stop to stop. Stop before editing rates, switching
+   to an unrelated window, or closing the application.
 
-Press **F6** to stop automation, then close the application.
+The app sends keyboard input to the **currently active window**, not to a fixed
+background game window. Test with Notepad first (such as enabling Z at 1 per
+second), and stop automation before changing the active window.
 
-## Create a Windows Executable
+The Presses field temporarily allows a blank while editing, restores a valid
+value when focus leaves the field, and clamps the rate when switching to a time
+unit with a smaller permitted range.
 
-The source ZIP does not contain a prebuilt EXE. Build it on Windows using the steps below.
+## 4. Build a standalone Windows executable
 
-### Install Build Dependencies
+Run the build on Windows. PyInstaller bundles the Python runtime and dependencies
+into a standalone executable.
+
+**Option A — Build script (easiest)**
+
+Double-click `build.bat`. Wait for the build to finish.
+
+**Option B — Terminal**
+
+From the project directory:
 
 ```powershell
 py -m pip install -r requirements.txt pyinstaller
-```
-
-### Build the Executable
-
-```powershell
 py -m PyInstaller --onefile --windowed --name metin2automation main.py
 ```
 
-Alternatively, double-click `build.bat` to install the build dependencies and create the executable.
-
-### Run the Executable
-
-Open:
+The executable will be created at:
 
 ```text
 dist\metin2automation.exe
 ```
 
-The generated executable can run on Windows without a separate Python installation.
+Double-click this file to start the app. It does not require a separate Python
+installation on the target Windows machine. Rebuild it after changing source
+files. The distributed source ZIP does not include a prebuilt executable.
 
-## Run the Automated Tests
+## 5. Run the automated tests
+
+From the project directory:
 
 ```powershell
 py -m unittest -v test_engine
 ```
 
-The tests use simulated keyboard input. Test the application in Notepad before using it in a game, and use automation only where permitted.
+The 40-test suite covers input validation, randomized timing, independent key
+scheduling, stop/release behavior, the F6 hotkey router and simulated UI layout.
+The tests use simulated keyboard input; live game compatibility and automation
+detection have not been verified.
+
+## Timing and randomization
+
+The base press interval is the time unit divided by the requested press count.
+The base hold duration is **60 ms**. Each key cycle draws two independent integer
+offsets in the inclusive range **-10 to +10 ms**:
+
+- `base_interval_ms = time_unit_ms / press_count`
+- `hold_ms = 60 + hold_offset_ms`
+- `wait_ms = base_interval_ms + frequency_offset_ms - 60`
+- `cycle_ms = hold_ms + wait_ms`
+
+For example, 5 presses per second gives a 200 ms base interval. With a frequency
+offset of -3 ms and a hold offset of +4 ms, the key is held for 64 ms, released,
+and the app waits 137 ms, producing a programmed cycle of 201 ms.
+
+The hold is always 50–70 ms, and the total programmed cycle varies by up to
+±20 ms from the base interval. Fresh offsets are drawn for every cycle and key.
+This avoids a perfectly uniform cadence, but actual timing can also vary due to
+Windows scheduling and input overhead. It is not a guarantee of undetectability
+or a way to bypass game rules. Missed presses are not replayed in bursts.
+
+## Project structure
+
+| File | Purpose |
+| --- | --- |
+| `main.py` | Tkinter interface, configuration and controls |
+| `engine.py` | Rate validation, randomized timing and independent scheduling |
+| `windows_input.py` | Windows scan-code input and physical F6 hotkey handling |
+| `test_engine.py` | Automated tests using simulated input and UI controls |
+| `requirements.txt` | Python dependencies |
+| `run.bat` | Install dependencies and launch from source |
+| `build.bat` | Build the standalone executable |
+| `Report.pdf` | Project overview, UI and timing explanation |
+| `LICENSE.txt` | MIT license |
+
+## Troubleshooting
+
+- **`py` is not recognized:** install Python for Windows with the launcher enabled,
+  then reopen the terminal.
+- **Clone fails:** install Git or use the source ZIP.
+- **Start is disabled:** enable at least one key with a valid press count.
+- **Input is not received:** stop and test in Notepad first. Windows may reject
+  input to another application running at a higher privilege level. Do not
+  elevate privileges unless necessary and appropriate.
+- **Build fails:** confirm Python and pip are installed and read the error shown
+  by the build script.
+
+## License
+
+MIT. See [LICENSE.txt](LICENSE.txt).

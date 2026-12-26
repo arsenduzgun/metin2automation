@@ -466,7 +466,8 @@ class LayoutTests(unittest.TestCase):
         # minimum has 2 rows + headings, startup has all nine rows.
         self.app.root.minsize.assert_called_once_with(335, 155)
         self.app.root.geometry.assert_called_once_with("335x346")
-        self.app.root.maxsize.assert_called_with(1200, 346)
+        self.app.root.maxsize.assert_called_with(335, 346)
+        self.app.root.resizable.assert_called_once_with(False, True)
 
     def test_window_minimum_reserves_footer_height_on_high_dpi(self):
         self.configure_mock_window(screen_height=900, header_height=60, footer_height=48,
@@ -475,7 +476,8 @@ class LayoutTests(unittest.TestCase):
         self.app.configure_window_size()
         self.app.root.minsize.assert_called_once_with(525, 254)
         self.app.root.geometry.assert_called_once_with("525x564")
-        self.app.root.maxsize.assert_called_with(1200, 564)
+        self.app.root.maxsize.assert_called_with(525, 564)
+        self.app.root.resizable.assert_called_once_with(False, True)
 
     def test_short_screen_sacrifices_list_space_not_footer(self):
         self.configure_mock_window(screen_height=250, header_height=36, footer_height=30,
@@ -484,7 +486,8 @@ class LayoutTests(unittest.TestCase):
         self.app.configure_window_size()
         self.app.root.minsize.assert_called_once_with(355, 150)
         self.app.root.geometry.assert_called_once_with("355x150")
-        self.app.root.maxsize.assert_called_with(1200, 250)
+        self.app.root.maxsize.assert_called_with(355, 250)
+        self.app.root.resizable.assert_called_once_with(False, True)
 
     def test_resize_from_full_height_to_short_and_back(self):
         self.app.table.winfo_reqheight.return_value = 280
