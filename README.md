@@ -7,6 +7,14 @@ Metin2, where automation is permitted.
 > Use automation only where the applicable game or service rules allow it.
 > Randomized timing does not guarantee that automated input will go undetected.
 
+> **Important for Metin2:** Run metin2automation **as administrator** when using
+> it with the game. In the reported setup, normal mode works in Notepad but
+> does not send input to Metin2. Windows User Interface Privilege Isolation
+> (UIPI) prevents lower-privileged processes from injecting input into elevated
+> applications. Administrator mode addresses this privilege mismatch; it does
+> not guarantee compatibility with every game or system.
+> See [Microsoft's SendInput documentation](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-sendinput).
+
 ## Features
 
 - Nine permanent keys: **Z, 1, 2, 3, 4, F1, F2, F3, F4**.
@@ -64,12 +72,16 @@ project directory (the folder containing `main.py`, `run.bat` and `build.bat`).
 
 **Option A — Launcher (easiest)**
 
-Double-click `run.bat` in File Explorer. It installs the dependencies and
-launches the application.
+Right-click `run.bat` in File Explorer and select **Run as administrator** for
+use with Metin2. Approve the Windows UAC prompt if you trust the project files.
+The script installs the dependencies and launches the application.
+
+For a normal Notepad test, double-clicking `run.bat` is sufficient.
 
 **Option B — Terminal**
 
-From the project directory:
+Open PowerShell or Command Prompt **as administrator**, navigate to the project
+directory, then run:
 
 ```powershell
 py -m pip install -r requirements.txt
@@ -120,8 +132,8 @@ The executable will be created at:
 dist\metin2automation.exe
 ```
 
-Double-click this file to start the app. It does not require a separate Python
-installation on the target Windows machine. Rebuild it after changing source
+Right-click this file and select **Run as administrator** to use it with Metin2.
+It does not require a separate Python installation on the target Windows machine. Rebuild it after changing source
 files. The distributed source ZIP does not include a prebuilt executable.
 
 ## 5. Run the automated tests
@@ -178,9 +190,11 @@ or a way to bypass game rules. Missed presses are not replayed in bursts.
   then reopen the terminal.
 - **Clone fails:** install Git or use the source ZIP.
 - **Start is disabled:** enable at least one key with a valid press count.
-- **Input is not received:** stop and test in Notepad first. Windows may reject
-  input to another application running at a higher privilege level. Do not
-  elevate privileges unless necessary and appropriate.
+- **Works in Notepad but not Metin2:** stop the app and launch it with
+  **Run as administrator**. This is required for the reported Metin2 setup.
+  Windows blocks simulated input from lower-privileged processes to elevated
+  applications. If the problem continues, confirm the intended window is active;
+  administrator mode does not guarantee that a game accepts synthetic input.
 - **Build fails:** confirm Python and pip are installed and read the error shown
   by the build script.
 
