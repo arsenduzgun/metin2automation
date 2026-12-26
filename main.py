@@ -5,7 +5,7 @@ import sys
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from engine import KeyPlan, Macro
+from engine import FIXED_KEYS, MAX_PRESSES, KeyPlan, Macro, valid_rate
 from windows_input import HotkeyRouter, WindowsBackend
 
 BACKGROUND = "#162433"
@@ -16,13 +16,19 @@ MUTED = "#a8bbce"
 ACCENT = "#78d8c5"
 DANGER = "#f3a3aa"
 FONT = ("Segoe UI", 10)
+OUTER_PAD = 5
+HEADER_PAD = (4, 3)
+FOOTER_PAD = (4, 5)
+CELL_PAD_X = 3
+CELL_PAD_Y = 2
+TABLE_PAD_Y = 2
 
 
 def button(parent, text, command, bg=FIELD, fg=TEXT, **kwargs):
     return tk.Button(
         parent, text=text, command=command, bg=bg, fg=fg,
         activebackground=bg, activeforeground=fg, disabledforeground=MUTED,
-        relief="flat", bd=0, cursor="hand2", font=FONT, padx=12, pady=7,
+        relief="flat", bd=0, cursor="hand2", font=FONT, padx=5, pady=3,
         **kwargs
     )
 
@@ -41,40 +47,49 @@ class KeyRow:
     def __init__(self, app, key):
         self.app = app
         self.key = key
-        self.enabled = True
+        self.enabled = False
         self.rate = tk.StringVar(value="1")
         self.unit = tk.StringVar(value="second")
         self.last_rate = self.rate.get()
         self.last_unit = self.unit.get()
         self.restoring = False
         parent = app.table
-        self.key_button = button(parent, key.name, lambda: app.choose_key(self), width=13)
+        self.key_label = tk.Label(parent, text=key.name, bg=PANEL, fg=TEXT,
+                                  font=("Segoe UI", 10, "bold"), anchor="w")
         self.rate_entry = tk.Entry(
-            parent, textvariable=self.rate, width=8, justify="center",
+            parent, textvariable=self.rate, width=4, justify="center",
             bg=FIELD, fg=TEXT, insertbackground=TEXT, disabledbackground=FIELD,
-            disabledforeground=MUTED, relief="flat", font=FONT
+            disabledforeground=MUTED, relief="flat", font=FONT,
+            validate="key", validatecommand=(parent.register(self.validate_rate), "%P")
         )
+        self.rate_entry.bind("<FocusOut>", self.restore_rate)
         self.unit_box = ttk.Combobox(
             parent, textvariable=self.unit, values=("second", "minute", "hour"),
-            state="readonly", width=10, style="Rate.TCombobox", font=FONT
+            state="readonly", width=7, style="Rate.TCombobox", font=FONT
         )
         self.preview = tk.Label(parent, bg=PANEL, fg=MUTED, font=FONT, anchor="w")
-        self.switch = button(parent, "On", self.toggle_enabled, bg=ACCENT, fg=BACKGROUND, width=4)
-        self.remove = button(parent, "Remove", lambda: app.remove_row(self), fg=DANGER)
-        self.widgets = (self.key_button, self.rate_entry, self.unit_box,
-                        self.preview, self.switch, self.remove)
+        self.switch = button(parent, "Off", self.toggle_enabled, bg=FIELD, fg=MUTED, width=3)
+        self.widgets = (self.key_label, self.rate_entry, self.unit_box,
+                        self.preview, self.switch)
         self.traces = [
             (self.rate, self.rate.trace_add("write", self.changed)),
             (self.unit, self.unit.trace_add("write", self.changed))
         ]
         self.update_preview()
 
+    def validate_rate(self, proposed):
+        # Allow an empty field temporarily so the user can replace a number.
+        return not proposed or valid_rate(proposed, self.unit.get())
+
+    def restore_rate(self, _event=None):
+        if not self.app.locked and not valid_rate(self.rate.get(), self.unit.get()):
+            self.rate.set(self.last_rate if valid_rate(self.last_rate, self.unit.get()) else "1")
+
     def plan(self):
-        try:
-            presses = int(self.rate.get())
-        except ValueError:
-            raise ValueError("Enter a positive whole number of presses.") from None
-        return KeyPlan(self.key, presses, self.unit.get())
+        unit = self.unit.get()
+        if not valid_rate(self.rate.get(), unit):
+            raise ValueError(f"Enter a whole number from 1 to {MAX_PRESSES[unit]} per {unit}.")
+        return KeyPlan(self.key, int(self.rate.get()), unit)
 
     def update_preview(self):
         try:
@@ -97,8 +112,20 @@ class KeyRow:
             finally:
                 self.restoring = False
             return
-        self.last_rate = self.rate.get()
-        self.last_unit = self.unit.get()
+        unit = self.unit.get()
+        if unit != self.last_unit:
+            # Clamp when switching from a larger range to a smaller one.
+            rate = self.rate.get()
+            if not valid_rate(rate, unit):
+                value = min(int(rate), MAX_PRESSES[unit]) if rate.isascii() and rate.isdecimal() else 1
+                self.restoring = True
+                try:
+                    self.rate.set(str(max(1, value)))
+                finally:
+                    self.restoring = False
+        if valid_rate(self.rate.get(), unit):
+            self.last_rate = self.rate.get()
+        self.last_unit = unit
         self.update_preview()
         self.app.config_changed()
 
@@ -115,29 +142,16 @@ class KeyRow:
         )
         self.app.config_changed()
 
-    def assign_key(self, key):
-        if self.app.locked:
-            return
-        self.key = key
-        self.key_button.configure(text=key.name)
-        self.app.config_changed()
-
     def place(self, number):
         for column, widget in enumerate(self.widgets):
-            widget.grid(row=number, column=column, padx=5, pady=6,
+            widget.grid(row=number, column=column, padx=CELL_PAD_X, pady=CELL_PAD_Y,
                         sticky="ew" if column < 4 else "")
 
     def set_locked(self, locked):
         state = "disabled" if locked else "normal"
-        for widget in (self.key_button, self.rate_entry, self.switch, self.remove):
+        for widget in (self.rate_entry, self.switch):
             widget.configure(state=state)
         self.unit_box.configure(state="disabled" if locked else "readonly")
-
-    def destroy(self):
-        for variable, trace in self.traces:
-            variable.trace_remove("write", trace)
-        for widget in self.widgets:
-            widget.destroy()
 
 
 class App:
@@ -149,16 +163,11 @@ class App:
         self.router = HotkeyRouter()
         self.rows = []
         self.closing = False
-        self.capture_token = None
-        self.capture_serial = 0
-        self.capture_dialog = None
-        self.capture_row = None
         self.last_controls = None
         self.last_error = None
         self.showing_error = False
         self.scrollable = False
         self.scroll_job = None
-        self.scroll_to_end = False
         self.listener_failure_reported = False
 
         root.title("metin2automation")
@@ -173,7 +182,7 @@ class App:
         style.configure("Rate.TCombobox", fieldbackground=FIELD, background=FIELD,
                         foreground=TEXT, arrowcolor=TEXT, bordercolor=FIELD,
                         lightcolor=FIELD, darkcolor=FIELD, selectbackground=FIELD,
-                        selectforeground=TEXT, padding=5)
+                        selectforeground=TEXT, padding=2)
         style.map("Rate.TCombobox",
                   fieldbackground=[("readonly", FIELD), ("disabled", FIELD)],
                   foreground=[("disabled", MUTED), ("readonly", TEXT)],
@@ -182,13 +191,13 @@ class App:
         root.option_add("*TCombobox*Listbox.foreground", TEXT)
 
         self.header = tk.Label(root, text="metin2automation", bg=BACKGROUND, fg=TEXT,
-                               font=("Segoe UI", 19, "bold"), anchor="center")
-        self.header.grid(row=0, column=0, sticky="ew", padx=16, pady=(12, 10))
+                               font=("Segoe UI", 15, "bold"), anchor="center")
+        self.header.grid(row=0, column=0, sticky="ew", padx=OUTER_PAD, pady=HEADER_PAD)
 
         # Only this middle row is flexible: the title and footer never compete
         # with the key list for vertical space.
         list_frame = tk.Frame(root, bg=PANEL)
-        list_frame.grid(row=1, column=0, sticky="nsew", padx=16)
+        list_frame.grid(row=1, column=0, sticky="nsew", padx=OUTER_PAD)
         list_frame.grid_columnconfigure(0, weight=1)
         list_frame.grid_rowconfigure(0, weight=1)
         self.canvas = tk.Canvas(list_frame, bg=PANEL, highlightthickness=0,
@@ -198,7 +207,7 @@ class App:
         self.canvas.grid(row=0, column=0, sticky="nsew")
         self.scrollbar.grid(row=0, column=1, sticky="ns")
         self.scrollbar.grid_remove()
-        self.table = tk.Frame(self.canvas, bg=PANEL, padx=8, pady=5)
+        self.table = tk.Frame(self.canvas, bg=PANEL, padx=2, pady=TABLE_PAD_Y)
         self.table_window = self.canvas.create_window(0, 0, anchor="nw", window=self.table)
         self.canvas.bind("<Configure>", self.canvas_resized)
         self.table.bind("<Configure>", self.schedule_scroll_sync)
@@ -206,33 +215,25 @@ class App:
         self.table.bind("<MouseWheel>", self.scroll)
 
         for i, (title, weight) in enumerate(zip(
-            ("Key", "Presses", "Per", "Interval", "Enabled", ""), (2, 1, 1, 1, 0, 0)
+            ("Key", "Presses", "Per", "Base interval", "Enabled"), (0, 0, 0, 1, 0)
         )):
             self.table.grid_columnconfigure(i, weight=weight)
             tk.Label(self.table, text=title, bg=PANEL, fg=MUTED,
                      font=("Segoe UI", 9, "bold"), anchor="w").grid(
-                        row=0, column=i, sticky="ew", padx=5, pady=(8, 6))
-        self.empty = tk.Label(
-            self.table, bg=PANEL, fg=MUTED, font=FONT,
-            text="No keys added yet.\nClick + Add key and press the key you want to assign.",
-            justify="center", pady=16, wraplength=480
-        )
-        self.empty.bind("<MouseWheel>", self.scroll)
-
+                        row=0, column=i, sticky="ew", padx=CELL_PAD_X, pady=(3, 2))
         self.footer = tk.Frame(root, bg=BACKGROUND)
-        self.footer.grid(row=2, column=0, sticky="ew", padx=16, pady=(10, 12))
-        self.footer.grid_columnconfigure(1, weight=1)
-        self.add_button = button(self.footer, "+ Add key", self.choose_key, bg=FIELD)
-        self.add_button.grid(row=0, column=0, sticky="w")
+        self.footer.grid(row=2, column=0, sticky="ew", padx=OUTER_PAD, pady=FOOTER_PAD)
+        self.footer.grid_columnconfigure(0, weight=1)
         self.toggle_button = button(self.footer, "Start  ·  F6", self.toggle,
-                                    bg=ACCENT, fg=BACKGROUND, width=16)
+                                    bg=ACCENT, fg=BACKGROUND, width=13)
         # Avoid a simulated Space/Enter activating the button if the app is
         # foreground during an immediate run. The global physical F6 still works.
         self.toggle_button.bind("<KeyPress>", self.guard_toggle_key)
         self.toggle_button.bind("<KeyRelease>", self.guard_toggle_key)
-        self.toggle_button.grid(row=0, column=2, sticky="e")
+        self.toggle_button.grid(row=0, column=0)
 
         self.listener = self.install_hotkeys()
+        self.rows = [KeyRow(self, key) for key in FIXED_KEYS]
         self.reflow()
         self.configure_window_size()
         self.root.after(25, self.poll)
@@ -241,36 +242,48 @@ class App:
         return "break" if self.macro.running else None
 
     def configure_window_size(self):
-        """Reserve the natural title/footer height, accounting for DPI scaling."""
+        """Fit natural column widths and cap height at the full key list."""
         self.root.update_idletasks()
-        available_width = max(1, self.root.winfo_screenwidth() - 32)
         available_height = max(1, self.root.winfo_screenheight() - 100)
-        # Include the empty list's natural height so it does not scroll.
-        chrome_height = self.header.winfo_reqheight() + self.footer.winfo_reqheight() + 44
-        ideal_min_height = chrome_height + max(90, self.table.winfo_reqheight())
-        # On very short displays, let the middle list shrink instead of
-        # pushing the footer below the desktop. The title/footer are reserved.
-        min_height = max(chrome_height + 20, min(ideal_min_height, available_height))
-        footer_width = self.footer.winfo_reqwidth() + 32
-        min_width = max(footer_width, min(650, available_width))
+
+        # Measure the actual font/widget sizes instead of imposing a wide
+        # fixed minimum. Reserve scrollbar width even when it is hidden,
+        # so the columns still fit when the window is shortened.
+        min_width = max(
+            self.header.winfo_reqwidth(),
+            self.footer.winfo_reqwidth(),
+            self.table.winfo_reqwidth() + self.scrollbar.winfo_reqwidth(),
+        ) + 2 * OUTER_PAD
+
+        chrome_height = (self.header.winfo_reqheight() + self.footer.winfo_reqheight()
+                         + sum(HEADER_PAD) + sum(FOOTER_PAD))
+        list_height = self.table.winfo_reqheight()
+        # Keep the column headings and two complete rows visible at the
+        # minimum height. The other rows remain accessible by scrolling.
+        # On a particularly short display, permit an even smaller viewport.
+        short_list_height = min(list_height, self.table.grid_bbox(0, 0, 4, 2)[3]
+                                + 2 * TABLE_PAD_Y)
+        min_height = chrome_height + max(20, min(short_list_height,
+                                                 available_height - chrome_height))
+        # Keep horizontal resizing available, but stop vertical enlargement
+        # when all rows fit. Respect the window manager's screen-size limit.
+        native_max_width, native_max_height = self.root.maxsize()
+        max_height = max(min_height, min(chrome_height + list_height, native_max_height))
+        initial_height = max(min_height, min(max_height, available_height))
         self.root.minsize(min_width, min_height)
-        self.root.geometry(f"{max(min_width, min(760, available_width))}x"
-                           f"{max(min_height, min(390, available_height))}")
+        self.root.maxsize(max(min_width, native_max_width), max_height)
+        self.root.geometry(f"{min_width}x{initial_height}")
 
     @property
     def locked(self):
-        return (self.macro.running or bool(self.macro.held) or self.closing
-                or self.capture_dialog is not None)
+        return self.macro.running or bool(self.macro.held) or self.closing
 
     def install_hotkeys(self):
         from pynput import keyboard
 
         def win32_event_filter(message, data):
             # Never call Tkinter here (the keyboard hook runs on another thread).
-            token = self.capture_token
-            if token is not None and not self.keyboard.own_foreground():
-                token = None
-            command = self.router.route(message, data.vkCode, data.scanCode, data.flags, token)
+            command = self.router.route(message, data.vkCode, data.scanCode, data.flags)
             if command is not None:
                 self.commands.put(command)
             # Do not suppress events in Windows or the foreground application.
@@ -298,12 +311,9 @@ class App:
                                             max(content, viewport)))
         if self.scrollable:
             self.scrollbar.grid()
-            if self.scroll_to_end:
-                self.canvas.yview_moveto(1)
         else:
             self.canvas.yview_moveto(0)
             self.scrollbar.grid_remove()
-        self.scroll_to_end = False
 
     def scroll(self, event):
         if self.scrollable:
@@ -314,87 +324,12 @@ class App:
         return "break"
 
     def reflow(self):
-        if self.rows:
-            self.empty.grid_forget()
-            for i, row in enumerate(self.rows, 1):
-                row.place(i)
-                for widget in row.widgets:
-                    widget.bind("<MouseWheel>", self.scroll)
-        else:
-            self.empty.grid(row=1, column=0, columnspan=6, sticky="ew")
+        for i, row in enumerate(self.rows, 1):
+            row.place(i)
+            for widget in row.widgets:
+                widget.bind("<MouseWheel>", self.scroll)
         self.schedule_scroll_sync()
         self.config_changed()
-
-    def choose_key(self, row=None):
-        if self.locked:
-            return
-        if not self.listener.is_alive():
-            self.show_error("Keyboard listener unavailable", "Restart the application and try again.")
-            return
-        dialog = tk.Toplevel(self.root)
-        self.capture_dialog = dialog
-        self.capture_row = row
-        dialog.title("Assign key")
-        dialog.configure(bg=PANEL)
-        dialog.resizable(False, False)
-        dialog.transient(self.root)
-        dialog.attributes("-topmost", True)
-        dialog.geometry(
-            f"340x175+{self.root.winfo_rootx() + (self.root.winfo_width()-340)//2}"
-            f"+{self.root.winfo_rooty() + (self.root.winfo_height()-175)//2}"
-        )
-        dialog.protocol("WM_DELETE_WINDOW", self.cancel_capture)
-        tk.Label(dialog, text="Press a key", bg=PANEL, fg=TEXT,
-                 font=("Segoe UI", 16, "bold")).pack(pady=(16, 6))
-        self.capture_hint = tk.StringVar(value="The next physical key will be assigned.\nF6 is reserved for Start / Stop.")
-        tk.Label(dialog, textvariable=self.capture_hint, bg=PANEL, fg=MUTED,
-                 font=FONT, justify="center", wraplength=315).pack(pady=(0, 10))
-        button(dialog, "Cancel", self.cancel_capture).pack()
-        dialog.bind("<KeyPress>", lambda event: "break")
-        dialog.grab_set()
-        dialog.focus_force()
-        self.capture_serial += 1
-        self.capture_token = self.capture_serial
-        self.refresh_controls()
-
-    def cancel_capture(self):
-        self.capture_token = None
-        if self.capture_dialog is not None:
-            dialog = self.capture_dialog
-            self.capture_dialog = None
-            self.capture_row = None
-            dialog.grab_release()
-            dialog.destroy()
-        self.refresh_controls()
-
-    def capture_key(self, token, vk, scan, extended):
-        if token != self.capture_token or self.capture_dialog is None:
-            return
-        if not self.keyboard.own_foreground():
-            return
-        try:
-            key = self.keyboard.captured_key(vk, scan, extended)
-            if any(row.key == key and row is not self.capture_row for row in self.rows):
-                raise ValueError(f"{key.name} is already in the key list.")
-        except ValueError as error:
-            self.capture_hint.set(str(error))
-            return
-        row = self.capture_row
-        self.cancel_capture()
-        if row is None:
-            self.rows.append(KeyRow(self, key))
-            self.reflow()
-            self.scroll_to_end = True
-            self.schedule_scroll_sync()
-        else:
-            row.assign_key(key)
-
-    def remove_row(self, row):
-        if self.locked:
-            return
-        self.rows.remove(row)
-        row.destroy()
-        self.reflow()
 
     def enabled_plans(self):
         plans = []
@@ -405,7 +340,7 @@ class App:
                 except ValueError as error:
                     raise ValueError(f"{row.key.name}: {error}") from None
         if not plans:
-            raise ValueError("Add and enable at least one key.")
+            raise ValueError("Enable at least one key.")
         return plans
 
     def config_changed(self):
@@ -413,7 +348,6 @@ class App:
 
     def refresh_controls(self):
         locked = self.locked
-        self.add_button.configure(state="disabled" if locked else "normal")
         for row in self.rows:
             row.set_locked(locked)
         can_start = any(row.enabled for row in self.rows)
@@ -424,8 +358,7 @@ class App:
             fg=TEXT if can_stop else BACKGROUND,
             activebackground="#ba6470" if can_stop else ACCENT,
             activeforeground=TEXT if can_stop else BACKGROUND,
-            state="disabled" if (self.closing or self.capture_dialog is not None or
-                                 not (can_stop or can_start)) else "normal"
+            state="disabled" if (self.closing or not (can_stop or can_start)) else "normal"
         )
         self.last_controls = (locked, can_stop, self.closing)
 
@@ -439,7 +372,7 @@ class App:
             self.showing_error = False
 
     def toggle(self):
-        if self.closing or self.capture_dialog is not None or self.showing_error:
+        if self.closing or self.showing_error:
             return
         if self.macro.running or self.macro.held:
             self.stop()
@@ -468,16 +401,12 @@ class App:
             command = self.commands.get()
             if command[0] == "toggle":
                 self.toggle()
-            elif command[0] == "capture" and not self.closing:
-                self.capture_key(*command[1:])
 
         listener_alive = self.listener.is_alive()
         if not listener_alive:
             was_running = self.macro.running
             if was_running:
                 self.stop()
-            if self.capture_dialog is not None:
-                self.capture_hint.set("Keyboard listener stopped. Cancel and restart the app.")
             if was_running and not self.listener_failure_reported:
                 self.listener_failure_reported = True
                 self.show_error("F6 listener stopped",
@@ -503,7 +432,7 @@ class App:
                 return
 
         # No persistent status labels. Only exceptional failures need a dialog.
-        if not self.macro.running and not self.closing and self.capture_dialog is None:
+        if not self.macro.running and not self.closing:
             error = self.macro.status
             if error.startswith(("Error:", "Release failed:")) and error != self.last_error:
                 self.last_error = error
@@ -511,8 +440,6 @@ class App:
         self.root.after(25, self.poll)
 
     def close(self):
-        if self.capture_dialog is not None:
-            self.cancel_capture()
         self.closing = True
         self.stop()
 

@@ -1,11 +1,14 @@
 """Independent, interruptible key schedules; no platform-specific dependencies."""
 
 from dataclasses import dataclass, field
+import random
 import threading
 import time
 
-HOLD_SECONDS = 0.050
+HOLD_SECONDS = 0.060
+JITTER_MS = 10
 UNIT_SECONDS = {"second": 1, "minute": 60, "hour": 3600}
+MAX_PRESSES = {"second": 8, "minute": 60, "hour": 60}
 
 
 @dataclass(frozen=True)
@@ -21,6 +24,27 @@ class Key:
             raise ValueError("Unsupported keyboard scan code.")
 
 
+# Standard Windows scan codes for the permanent rows (top-row digits).
+FIXED_KEYS = (
+    Key(0x2C, False, "Z"),
+    Key(0x02, False, "1"),
+    Key(0x03, False, "2"),
+    Key(0x04, False, "3"),
+    Key(0x05, False, "4"),
+    Key(0x3B, False, "F1"),
+    Key(0x3C, False, "F2"),
+    Key(0x3D, False, "F3"),
+    Key(0x3E, False, "F4"),
+)
+
+
+def valid_rate(text, unit):
+    """Accept only ASCII decimal integers within the selected unit's range."""
+    return (unit in MAX_PRESSES and bool(text) and text.isascii()
+            and text.isdecimal() and len(text) <= 2
+            and 1 <= int(text) <= MAX_PRESSES[unit])
+
+
 @dataclass(frozen=True)
 class KeyPlan:
     key: Key
@@ -28,17 +52,25 @@ class KeyPlan:
     unit: str
 
     def __post_init__(self):
-        if type(self.presses) is not int or self.presses <= 0:
-            raise ValueError("Enter a positive whole number of presses.")
         if self.unit not in UNIT_SECONDS:
             raise ValueError("Choose second, minute or hour.")
-        if self.presses >= UNIT_SECONDS[self.unit] / HOLD_SECONDS:
-            raise ValueError("Frequency is too high for the fixed 50 ms key hold.")
+        limit = MAX_PRESSES[self.unit]
+        if type(self.presses) is not int or not 1 <= self.presses <= limit:
+            raise ValueError(f"Enter a whole number from 1 to {limit} per {self.unit}.")
 
     @property
     def interval(self):
         """Seconds from one key-down to the next, including key hold."""
         return UNIT_SECONDS[self.unit] / self.presses
+
+
+def cycle_timing(interval, randint=None):
+    """Return (hold, wait) in seconds with independent ±10 ms offsets."""
+    if randint is None:
+        randint = random.randint
+    frequency_offset = randint(-JITTER_MS, JITTER_MS) / 1000
+    hold_offset = randint(-JITTER_MS, JITTER_MS) / 1000
+    return HOLD_SECONDS + hold_offset, interval + frequency_offset - HOLD_SECONDS
 
 
 class Macro:
@@ -113,6 +145,7 @@ class Macro:
         intervals = {plan.key: plan.interval for plan in plans}
         next_down = dict.fromkeys(intervals, time.perf_counter())
         release_at = {}
+        waits = {}
 
         try:
             while not self.stop_event.is_set():
@@ -121,19 +154,21 @@ class Macro:
                     if time.perf_counter() >= deadline:
                         self._release(key)
                         del release_at[key]
+                        # The full randomized wait begins after release.
+                        next_down[key] = time.perf_counter() + waits.pop(key)
 
                 for key, interval in intervals.items():
                     if self.stop_event.is_set():
                         break
                     if key in self.held or time.perf_counter() < next_down[key]:
                         continue
+                    hold, wait = cycle_timing(interval)
                     # Mark for cleanup even if the input operation raises.
                     self.held.add(key)
                     self.keyboard.down(key)
                     pressed_at = time.perf_counter()
-                    release_at[key] = pressed_at + HOLD_SECONDS
-                    # Do not send catch-up bursts if Windows wakes us late.
-                    next_down[key] = pressed_at + interval
+                    release_at[key] = pressed_at + hold
+                    waits[key] = wait
 
                 if self.stop_event.is_set():
                     break
